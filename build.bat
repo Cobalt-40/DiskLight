@@ -21,7 +21,6 @@ if /I "%MODE%"=="clean" (
 if /I "%MODE%"=="msvc" goto :build_msvc
 if /I "%MODE%"=="mingw" goto :build_mingw
 
-REM Auto mode: prefer 64-bit MinGW-w64, fall back to MSVC if in Developer Prompt.
 where x86_64-w64-mingw32-gcc >nul 2>nul && goto :build_mingw
 if exist "D:\Tools\mingw64\mingw64\bin\x86_64-w64-mingw32-gcc.exe" goto :build_mingw
 where cl >nul 2>nul && goto :build_msvc
@@ -55,28 +54,22 @@ echo [DiskLight] Building resources with rc.exe...
 rc /nologo /Ires /fobuild\DiskLight.res res\DiskLight.rc
 if errorlevel 1 exit /b %ERRORLEVEL%
 
+set "CORE=core\dl_format.c core\dl_safety.c core\dl_system.c core\dl_sha256.c core\dl_duplicates.c core\dl_admin_scan.c core\dl_scanner.c core\dl_quarantine.c core\dl_config.c"
+set "LIBS=kernel32.lib user32.lib gdi32.lib comctl32.lib shell32.lib advapi32.lib shlwapi.lib ole32.lib uuid.lib"
+
 echo [DiskLight] Building DiskLight.exe with MSVC...
-cl /nologo /std:c17 /W4 /WX /O2 /utf-8 ^
-   /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 ^
-   /Icore /Iui ^
-   core\dl_format.c core\dl_safety.c core\dl_system.c core\dl_scanner.c core\dl_quarantine.c core\dl_config.c ^
-   ui\dl_ui.c ui\main.c build\DiskLight.res ^
-   /Fobuild\ /Fe:build\DiskLight.exe ^
-   /link /SUBSYSTEM:WINDOWS kernel32.lib user32.lib gdi32.lib comctl32.lib shell32.lib advapi32.lib shlwapi.lib ole32.lib uuid.lib
+cl /nologo /std:c17 /W4 /WX /O2 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /Icore /Iui ^
+   %CORE% ui\dl_ui.c ui\main.c build\DiskLight.res /Fobuild\ /Fe:build\DiskLight.exe /link /SUBSYSTEM:WINDOWS %LIBS%
 if errorlevel 1 exit /b %ERRORLEVEL%
 
-echo [DiskLight] Building & running headless tests with MSVC...
-cl /nologo /std:c17 /W4 /WX /O2 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /Icore ^
-   core\dl_format.c core\dl_safety.c core\dl_system.c core\dl_scanner.c core\dl_quarantine.c core\dl_config.c tests\test_core.c ^
-   /Fobuild\ /Fe:build\test_core.exe /link kernel32.lib user32.lib advapi32.lib shell32.lib shlwapi.lib ole32.lib uuid.lib
+echo [DiskLight] Building ^& running headless tests with MSVC...
+cl /nologo /std:c17 /W4 /WX /O2 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /Icore %CORE% tests\test_core.c /Fobuild\ /Fe:build\test_core.exe /link %LIBS%
 if errorlevel 1 exit /b %ERRORLEVEL%
-cl /nologo /std:c17 /W4 /WX /O2 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /Icore ^
-   core\dl_format.c core\dl_safety.c core\dl_system.c core\dl_scanner.c core\dl_quarantine.c core\dl_config.c tests\test_scanner.c ^
-   /Fobuild\ /Fe:build\test_scanner.exe /link kernel32.lib user32.lib advapi32.lib shell32.lib shlwapi.lib ole32.lib uuid.lib
+cl /nologo /std:c17 /W4 /WX /O2 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /Icore %CORE% tests\test_scanner.c /Fobuild\ /Fe:build\test_scanner.exe /link %LIBS%
 if errorlevel 1 exit /b %ERRORLEVEL%
-cl /nologo /std:c17 /W4 /WX /O2 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /Icore ^
-   core\dl_format.c core\dl_safety.c core\dl_system.c core\dl_scanner.c core\dl_quarantine.c core\dl_config.c tests\test_quarantine.c ^
-   /Fobuild\ /Fe:build\test_quarantine.exe /link kernel32.lib user32.lib advapi32.lib shell32.lib shlwapi.lib ole32.lib uuid.lib
+cl /nologo /std:c17 /W4 /WX /O2 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /Icore %CORE% tests\test_quarantine.c /Fobuild\ /Fe:build\test_quarantine.exe /link %LIBS%
 if errorlevel 1 exit /b %ERRORLEVEL%
-build\test_core.exe && build\test_scanner.exe && build\test_quarantine.exe
+cl /nologo /std:c17 /W4 /WX /O2 /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /Icore %CORE% tests\test_step5.c /Fobuild\ /Fe:build\test_step5.exe /link %LIBS%
+if errorlevel 1 exit /b %ERRORLEVEL%
+build\test_core.exe && build\test_scanner.exe && build\test_quarantine.exe && build\test_step5.exe
 exit /b %ERRORLEVEL%

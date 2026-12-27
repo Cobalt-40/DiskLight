@@ -1,4 +1,5 @@
 #include "dl_scanner.h"
+#include "dl_duplicates.h"
 #include "dl_format.h"
 #include "strings_en.h"
 
@@ -867,9 +868,11 @@ bool dl_scan_run(const DL_ScanOptions *opts, DL_ScanResult *out_result) {
     wchar_t od_buf[MAX_PATH] = {0}, odc_buf[MAX_PATH] = {0};
 
     const DL_SafetyContext *sctx = opts->safety_ctx;
+    bool elevated = dl_is_elevated();
     if (!sctx) {
         dl_safety_init_live_context(&live_ctx, win_buf, pf_buf, pfx86_buf, pd_buf,
                                     users_buf, cur_user_buf, od_buf, odc_buf, MAX_PATH);
+        live_ctx.allow_admin_sys_caches = elevated;
         sctx = &live_ctx;
     }
 
@@ -972,6 +975,33 @@ bool dl_scan_run(const DL_ScanOptions *opts, DL_ScanResult *out_result) {
         }
     }
 
+    /* 4b. Admin-only system caches (ONLY when running elevated!) */
+    if (!is_cancelled(opts, &st) && elevated && want_group(opts, DL_CUSTOM_TEMP, true) &&
+        sctx->windows_dir && sctx->windows_dir[0]) {
+        struct { DL_CategoryId cat; const wchar_t *rel; const wchar_t *title; const wchar_t *desc; } kSysCaches[3] = {
+            { DL_CAT_WIN_TEMP,  L"\\Temp",                           DL_STR_CAT_WIN_TEMP_TITLE,  DL_STR_CAT_WIN_TEMP_DESC },
+            { DL_CAT_WU_CACHE,  L"\\SoftwareDistribution\\Download", DL_STR_CAT_WU_CACHE_TITLE,  DL_STR_CAT_WU_CACHE_DESC },
+            { DL_CAT_MINIDUMP,  L"\\Minidump",                       DL_STR_CAT_MINIDUMP_TITLE,  DL_STR_CAT_MINIDUMP_DESC }
+        };
+        for (size_t i = 0; i < 3 && !is_cancelled(opts, &st); i++) {
+            wchar_t sp[512];
+            if (dl_wcs_copy(sp, 512, sctx->windows_dir) && dl_wcs_append(sp, 512, kSysCaches[i].rel) &&
+                dir_exists_w(sp)) {
+                DL_ScanGroup *g = result_add_group(out_result, kSysCaches[i].cat, DL_RISK_SAFE,
+                                                   true, false, DL_APP_NONE,
+                                                   kSysCaches[i].title, kSysCaches[i].desc, NULL, sp);
+                if (g) {
+                    collect_dir_with_state(g, sp, NULL, 0, 0, 0, opts, sctx, now_utc, &st);
+                    dl_scan_group_finalize(g);
+                    if (g->file_count == 0 && g->skipped_count == 0) {
+                        group_free(g);
+                        out_result->groups_len--;
+                    }
+                }
+            }
+        }
+    }
+
     /* 5. Old Installers in Downloads (Known Folder aware — handles D:\Downloads redirection!) */
     if (!is_cancelled(opts, &st) && want_group(opts, DL_CUSTOM_INSTALLERS, false)) {
         wchar_t downloads[512];
@@ -1037,6 +1067,71 @@ bool dl_scan_run(const DL_ScanOptions *opts, DL_ScanResult *out_result) {
                 group_free(g);
                 out_result->groups_len--;
             }
+        }
+    }
+
+    /* 6b. Exact Duplicates in personal folders (Deep/Custom, unchecked by default). */
+    if (!is_cancelled(opts, &st) && want_group(opts, DL_CUSTOM_DUPLICATES, false)) {
+        const KNOWNFOLDERID *kDupIds[6] = {
+            &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Desktop,
+            &FOLDERID_Videos, &FOLDERID_Pictures, &FOLDERID_Music
+        };
+        static const wchar_t *const kDupSubs[6] = {
+            L"\\Downloads", L"\\Documents", L"\\Desktop", L"\\Videos", L"\\Pictures", L"\\Music"
+        };
+        wchar_t dup_buf[6][512];
+        const wchar_t *dup_roots[6];
+        size_t dup_count = 0;
+        for (size_t i = 0; i < 6; i++) {
+            if (!resolve_known_folder(kDupIds[i], user_prof, kDupSubs[i], dup_buf[dup_count], 512) ||
+                !dir_exists_w(dup_buf[dup_count])) {
+                continue;
+            }
+            bool dup = false;
+            for (size_t k = 0; k < dup_count; k++) {
+                if (CompareStringOrdinal(dup_buf[k], -1, dup_buf[dup_count], -1, TRUE) == CSTR_EQUAL) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) {
+                dup_roots[dup_count] = dup_buf[dup_count];
+                dup_count++;
+            }
+        }
+        if (dup_count > 0) {
+            DL_DupResult dres;
+            /* 64 KB floor keeps duplicate scans fast & meaningful (ignores tiny config files). */
+            dl_duplicates_find(dup_roots, dup_count, 64ULL * 1024ULL,
+                               opts->exclude_dirs, opts->exclude_count,
+                               sctx, opts->cancel_flag, &dres);
+            for (size_t i = 0; i < dres.groups_len; i++) {
+                const DL_DupGroup *dg = &dres.groups[i];
+                if (dg->count < 2) continue;
+                const wchar_t *fp = dg->files[0].path;
+                const wchar_t *base = wcsrchr(fp, L'\\');
+                base = base ? (base + 1) : fp;
+                wchar_t title[320];
+                swprintf(title, 320, L"Duplicate: %ls (%zu copies)", base, dg->count);
+                wchar_t src_dir[512];
+                dl_wcs_copy(src_dir, 512, fp);
+                wchar_t *sep = wcsrchr(src_dir, L'\\');
+                if (sep && sep > src_dir + 2) *sep = L'\0';
+
+                DL_ScanGroup *g = result_add_group(out_result, DL_CAT_DUPLICATES, DL_RISK_CHECK,
+                                                   false, false, DL_APP_NONE,
+                                                   title, DL_STR_CAT_DUPLICATES_DESC, NULL, src_dir);
+                if (g) {
+                    for (size_t k = 0; k < dg->count; k++) {
+                        group_add_file(g, dg->files[k].path, dg->file_size, dg->file_size,
+                                       dg->files[k].last_write_utc);
+                    }
+                    /* Show reclaimable space (count - 1 copies) as group total?
+                     * Keep file_count accurate while storing total of copies in group_add_file. */
+                }
+            }
+            if (dres.was_cancelled) st.cancelled = true;
+            dl_dup_result_free(&dres);
         }
     }
 

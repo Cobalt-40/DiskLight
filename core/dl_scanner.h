@@ -34,6 +34,10 @@ typedef enum DL_CategoryId {
     DL_CAT_THUMBNAIL_CACHE,
     DL_CAT_OLD_INSTALLERS,
     DL_CAT_LARGE_OLD_FILES,
+    DL_CAT_WIN_TEMP,
+    DL_CAT_WU_CACHE,
+    DL_CAT_MINIDUMP,
+    DL_CAT_DUPLICATES,
     /* Read-only Windows-managed Info rows (Deep/Custom) */
     DL_CAT_INFO_HIBERFIL,
     DL_CAT_INFO_PAGEFILE,
@@ -107,7 +111,8 @@ enum {
     DL_CUSTOM_INSTALLERS = 1u << 3,
     DL_CUSTOM_LARGE_OLD  = 1u << 4,
     DL_CUSTOM_INFO_ROWS  = 1u << 5,
-    DL_CUSTOM_ALL        = 0x3Fu
+    DL_CUSTOM_DUPLICATES = 1u << 6,
+    DL_CUSTOM_ALL        = 0x7Fu
 };
 
 typedef struct DL_ScanOptions {

@@ -473,6 +473,26 @@ static bool is_cloud_sync_path(const wchar_t *path, const DL_SafetyContext *ctx)
     return false;
 }
 
+static bool is_allowed_admin_sys_cache_child(const wchar_t *canon, const DL_SafetyContext *ctx) {
+    if (!ctx || !ctx->allow_admin_sys_caches || !ctx->windows_dir) {
+        return false;
+    }
+    static const wchar_t *const kRelRoots[3] = {
+        L"\\Temp",
+        L"\\SoftwareDistribution\\Download",
+        L"\\Minidump"
+    };
+    for (size_t i = 0; i < 3; i++) {
+        wchar_t allowed[512];
+        if (dl_wcs_copy(allowed, 512, ctx->windows_dir) &&
+            dl_wcs_append(allowed, 512, kRelRoots[i]) &&
+            dl_path_is_strictly_under(canon, allowed)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 DL_SafetyVerdict dl_safety_check_move_path_w(const wchar_t *raw_path,
                                              const DL_SafetyContext *ctx) {
     if (!raw_path || raw_path[0] == L'\0') {
@@ -524,7 +544,9 @@ DL_SafetyVerdict dl_safety_check_move_path_w(const wchar_t *raw_path,
         v = DL_SAFE_DENY_DRIVE_ROOT;
     } else if (is_protected_system_top_folder(canon) ||
                (c->windows_dir && dl_path_is_same_or_under(canon, c->windows_dir))) {
-        v = DL_SAFE_DENY_WINDOWS_SYSTEM;
+        v = is_allowed_admin_sys_cache_child(canon, c)
+                ? DL_SAFE_OK
+                : DL_SAFE_DENY_WINDOWS_SYSTEM;
     } else if ((c->program_files && dl_path_is_same_or_under(canon, c->program_files)) ||
                (c->program_files_x86 && dl_path_is_same_or_under(canon, c->program_files_x86))) {
         v = DL_SAFE_DENY_PROGRAM_FILES;

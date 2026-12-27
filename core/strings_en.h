@@ -97,4 +97,14 @@
 #define DL_STR_Q_SKIP_REPARSE           L"Skipped symlink or reparse point"
 #define DL_STR_Q_SKIP_MOVE_FAILED       L"Could not move file"
 
+/* Step 5: Admin system caches, MFT, and Duplicates */
+#define DL_STR_CAT_WIN_TEMP_TITLE       L"Windows Temp Files (Admin)"
+#define DL_STR_CAT_WIN_TEMP_DESC        L"System-wide leftover temp files inside C:\\Windows\\Temp. Safe to clear when elevated."
+#define DL_STR_CAT_WU_CACHE_TITLE       L"Windows Update Cache (Admin)"
+#define DL_STR_CAT_WU_CACHE_DESC        L"Already-downloaded Windows Update installer files in SoftwareDistribution\\Download. Windows re-downloads anything it still needs."
+#define DL_STR_CAT_MINIDUMP_TITLE       L"System Crash Minidumps (Admin)"
+#define DL_STR_CAT_MINIDUMP_DESC        L"Old blue-screen diagnostic snapshots in C:\\Windows\\Minidump. Safe to clear unless debugging crashes."
+#define DL_STR_CAT_DUPLICATES_TITLE     L"Duplicate Files"
+#define DL_STR_CAT_DUPLICATES_DESC      L"Byte-for-byte verified identical files inside your personal folders (hard links skipped). DiskLight never lets you remove every copy — at least 1 always stays kept."
+
 #endif /* DISKLIGHT_STRINGS_EN_H */

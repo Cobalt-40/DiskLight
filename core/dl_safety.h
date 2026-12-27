@@ -31,6 +31,7 @@ typedef struct DL_SafetyContext {
     const wchar_t *current_user_dir;   /* e.g. L"C:\\Users\\Alice" */
     const wchar_t *onedrive_dir;       /* optional, e.g. L"C:\\Users\\Alice\\OneDrive" */
     const wchar_t *onedrive_comm_dir;  /* optional OneDriveCommercial */
+    bool           allow_admin_sys_caches; /* ONLY enables children of Windows\Temp, SoftwareDistribution\Download, Windows\Minidump */
 } DL_SafetyContext;
 
 /* Populate a DL_SafetyContext from current Windows environment variables.

@@ -42,6 +42,7 @@ enum {
     IDC_CHK_C_INSTALLERS,
     IDC_CHK_C_LARGE,
     IDC_CHK_C_INFO,
+    IDC_CHK_C_DUPS,
     IDC_BTN_START_SCAN,
     IDC_BTN_CANCEL_SCAN,
     IDC_PROGRESS_SCAN,
@@ -199,7 +200,7 @@ typedef struct AppState {
     HWND c_btn_admin, c_btn_q, c_btn_settings;
     HWND c_btn_banner_open_q, c_btn_banner_recheck;
     HWND c_r_light, c_r_deep, c_r_custom;
-    HWND c_chk_temp, c_chk_caches, c_chk_dumps, c_chk_inst, c_chk_large, c_chk_info;
+    HWND c_chk_temp, c_chk_caches, c_chk_dumps, c_chk_inst, c_chk_large, c_chk_info, c_chk_dups;
     HWND c_btn_start, c_btn_cancel, c_progress;
     HWND c_pill_all, c_pill_safe, c_pill_check, c_pill_info, c_pill_skipped;
     HWND c_edit_filter, c_btn_sel_safe, c_btn_sel_none;
@@ -781,15 +782,17 @@ static void layout_controls(AppState *s) {
     show_ctrl(s->c_chk_inst, show_cust);
     show_ctrl(s->c_chk_large, show_cust);
     show_ctrl(s->c_chk_info, show_cust);
+    show_ctrl(s->c_chk_dups, show_cust);
     if (show_cust) {
         int col2 = lx + dl_scale(270, d);
         MoveWindow(s->c_chk_temp,   lx + dl_scale(24, d), cy, dl_scale(230, d), dl_scale(24, d), TRUE);
         MoveWindow(s->c_chk_caches, lx + dl_scale(24, d), cy + dl_scale(26, d), dl_scale(230, d), dl_scale(24, d), TRUE);
         MoveWindow(s->c_chk_dumps,  lx + dl_scale(24, d), cy + dl_scale(52, d), dl_scale(230, d), dl_scale(24, d), TRUE);
+        MoveWindow(s->c_chk_dups,   lx + dl_scale(24, d), cy + dl_scale(78, d), dl_scale(230, d), dl_scale(24, d), TRUE);
         MoveWindow(s->c_chk_inst,   col2, cy, dl_scale(250, d), dl_scale(24, d), TRUE);
         MoveWindow(s->c_chk_large,  col2, cy + dl_scale(26, d), dl_scale(250, d), dl_scale(24, d), TRUE);
         MoveWindow(s->c_chk_info,   col2, cy + dl_scale(52, d), dl_scale(250, d), dl_scale(24, d), TRUE);
-        cy += dl_scale(90, d);
+        cy += dl_scale(116, d);
     } else {
         cy += dl_scale(18, d);
     }
@@ -1389,10 +1392,34 @@ static void toggle_row_check(AppState *s, size_t ridx) {
             return;
         }
         if (r->is_group) {
-            bool target = (get_group_check_state(s, r->group_idx) != 2);
-            for (size_t j = 0; j < g->files_len; j++) s->file_checked[r->group_idx][j] = target;
+            if (g->category == DL_CAT_DUPLICATES) {
+                /* HARD RULE: never allow selecting every copy in a duplicate group!
+                 * Checking a group selects copies 1..N-1 (leaves copy 0 kept). */
+                size_t cur_chk = 0;
+                for (size_t j = 0; j < g->files_len; j++) if (s->file_checked[r->group_idx][j]) cur_chk++;
+                if (cur_chk == 0 && g->files_len >= 2) {
+                    s->file_checked[r->group_idx][0] = false;
+                    for (size_t j = 1; j < g->files_len; j++) s->file_checked[r->group_idx][j] = true;
+                } else {
+                    for (size_t j = 0; j < g->files_len; j++) s->file_checked[r->group_idx][j] = false;
+                }
+            } else {
+                bool target = (get_group_check_state(s, r->group_idx) != 2);
+                for (size_t j = 0; j < g->files_len; j++) s->file_checked[r->group_idx][j] = target;
+            }
         } else {
-            s->file_checked[r->group_idx][r->file_idx] = !s->file_checked[r->group_idx][r->file_idx];
+            bool want = !s->file_checked[r->group_idx][r->file_idx];
+            if (want && g->category == DL_CAT_DUPLICATES) {
+                size_t cur_chk = 0;
+                for (size_t j = 0; j < g->files_len; j++) if (s->file_checked[r->group_idx][j]) cur_chk++;
+                if (cur_chk + 1 >= g->files_len) {
+                    MessageBoxW(s->hwnd,
+                                L"At least 1 copy in each duplicate group must stay kept.\nUncheck another copy first if you want to move this one.",
+                                L"DiskLight \x2014 Safety Rule", MB_OK | MB_ICONINFORMATION);
+                    return;
+                }
+            }
+            s->file_checked[r->group_idx][r->file_idx] = want;
         }
     } else if (s->q_checked) {
         if (r->is_group) {
@@ -1815,8 +1842,13 @@ static DWORD WINAPI move_thread_proc(LPVOID param) {
         s->pending_move.moved_bytes   = ok_b;
         s->pending_move.skipped_count = fail_n;
     } else {
+        DL_SafetyContext sctx;
+        wchar_t wb[MAX_PATH], pf[MAX_PATH], pf86[MAX_PATH], pd[MAX_PATH];
+        wchar_t ur[MAX_PATH], cu[MAX_PATH], od[MAX_PATH], odc[MAX_PATH];
+        dl_safety_init_live_context(&sctx, wb, pf, pf86, pd, ur, cu, od, odc, MAX_PATH);
+        sctx.allow_admin_sys_caches = s->is_elevated;
         dl_quarantine_move_items(s->pending_move_items, s->pending_move_count,
-                                 s->mode, s->cfg.data_dir, NULL, NULL,
+                                 s->mode, s->cfg.data_dir, NULL, &sctx,
                                  &s->cancel_flag, &s->pending_move);
     }
     PostMessageW(s->hwnd, WM_APP_MOVE_DONE, 0, 0);
@@ -2231,6 +2263,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         s->c_chk_inst   = CreateWindowW(L"BUTTON", L"Old Installers (30d+)", WS_CHILD | BS_AUTOCHECKBOX, 0, 0, 200, 24, hwnd, (HMENU)(INT_PTR)IDC_CHK_C_INSTALLERS, s->hinst, NULL);
         s->c_chk_large  = CreateWindowW(L"BUTTON", L"Large Old Files (100 MB+, 90d+)", WS_CHILD | BS_AUTOCHECKBOX, 0, 0, 240, 24, hwnd, (HMENU)(INT_PTR)IDC_CHK_C_LARGE, s->hinst, NULL);
         s->c_chk_info   = CreateWindowW(L"BUTTON", L"Windows-managed Info Rows", WS_CHILD | BS_AUTOCHECKBOX, 0, 0, 220, 24, hwnd, (HMENU)(INT_PTR)IDC_CHK_C_INFO, s->hinst, NULL);
+        s->c_chk_dups   = CreateWindowW(L"BUTTON", L"Duplicate Files (personal folders)", WS_CHILD | BS_AUTOCHECKBOX, 0, 0, 230, 24, hwnd, (HMENU)(INT_PTR)IDC_CHK_C_DUPS, s->hinst, NULL);
 
         s->c_btn_start  = CreateWindowW(L"BUTTON", L"Start Light Scan", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 0, 0, 200, 38, hwnd, (HMENU)(INT_PTR)IDC_BTN_START_SCAN, s->hinst, NULL);
         s->c_progress   = CreateWindowW(PROGRESS_CLASSW, NULL, WS_CHILD | PBS_MARQUEE, 0, 0, 300, 22, hwnd, (HMENU)(INT_PTR)IDC_PROGRESS_SCAN, s->hinst, NULL);
@@ -2284,7 +2317,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         HWND ctrls[] = {
             s->c_btn_admin, s->c_btn_q, s->c_btn_settings, s->c_btn_banner_open_q, s->c_btn_banner_recheck,
             s->c_r_light, s->c_r_deep, s->c_r_custom,
-            s->c_chk_temp, s->c_chk_caches, s->c_chk_dumps, s->c_chk_inst, s->c_chk_large, s->c_chk_info,
+            s->c_chk_temp, s->c_chk_caches, s->c_chk_dumps, s->c_chk_inst, s->c_chk_large, s->c_chk_info, s->c_chk_dups,
             s->c_btn_cancel, s->c_pill_all, s->c_pill_safe, s->c_pill_check, s->c_pill_info, s->c_pill_skipped,
             s->c_edit_filter, s->c_btn_sel_safe, s->c_btn_sel_none,
             s->c_btn_ins_open, s->c_btn_ins_cmd, s->c_btn_ins_recheck,
@@ -2483,7 +2516,8 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case IDC_CHK_C_DUMPS:
         case IDC_CHK_C_INSTALLERS:
         case IDC_CHK_C_LARGE:
-        case IDC_CHK_C_INFO: {
+        case IDC_CHK_C_INFO:
+        case IDC_CHK_C_DUPS: {
             uint32_t m = 0;
             if (IsDlgButtonChecked(hwnd, IDC_CHK_C_TEMP) == BST_CHECKED)       m |= DL_CUSTOM_TEMP;
             if (IsDlgButtonChecked(hwnd, IDC_CHK_C_CACHES) == BST_CHECKED)     m |= DL_CUSTOM_CACHES;
@@ -2491,6 +2525,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (IsDlgButtonChecked(hwnd, IDC_CHK_C_INSTALLERS) == BST_CHECKED) m |= DL_CUSTOM_INSTALLERS;
             if (IsDlgButtonChecked(hwnd, IDC_CHK_C_LARGE) == BST_CHECKED)      m |= DL_CUSTOM_LARGE_OLD;
             if (IsDlgButtonChecked(hwnd, IDC_CHK_C_INFO) == BST_CHECKED)       m |= DL_CUSTOM_INFO_ROWS;
+            if (IsDlgButtonChecked(hwnd, IDC_CHK_C_DUPS) == BST_CHECKED)       m |= DL_CUSTOM_DUPLICATES;
             s->custom_mask = m;
             update_dynamic_labels(s);
             break;
