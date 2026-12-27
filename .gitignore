@@ -1,0 +1,27 @@
+# Build outputs
+build/
+dist/
+*.o
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.map
+*.res
+*.lib
+*.exp
+
+# Runtime / portable test artifacts
+*.ini
+*.log
+Quarantine/
+.DiskLight-Quarantine/
+portable.txt
+
+# Editor / OS junk
+.vscode/
+.vs/
+Thumbs.db
+desktop.ini
+*.swp
+*.tmp
