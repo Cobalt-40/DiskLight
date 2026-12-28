@@ -1022,7 +1022,7 @@ static void paint_top_strip(AppState *s, HDC hdc) {
         dl_format_bytes(drv->free_bytes, free_s, 32);
         if (drv->quarantine_bytes > 0) {
             dl_format_bytes(drv->quarantine_bytes, q_s, 32);
-            swprintf(cap, 128, L"%lc:  %ls free  (%ls Q)%ls",
+            swprintf(cap, 128, L"%lc:  %ls free  (%ls in Quarantine)%ls",
                      drv->root[0], free_s, q_s,
                      s->drive_count > 1 ? L"  \x25BE" : L"");
         } else {

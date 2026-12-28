@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DiskLight — Safe, offline, reversible disk cleaner for Windows</title>
+  <meta name="description" content="Tiny ~250 KB pure-C Win32 disk cleaner for Windows 10/11. Zero telemetry, zero network libraries, per-drive restorable Quarantine.">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --strip: #f2f4f7;
+      --subtle: #f8fafc;
+      --select: #e4f4f5;
+      --row-line: #eef1f5;
+      --border: #d8dee6;
+      --text: #17202a;
+      --muted: #5c6773;
+      --teal: #008b94;
+      --teal-dark: #00737b;
+      --safe-fg: #1f7a4c;
+      --safe-bg: #e6f4ec;
+      --warn-fg: #a85c00;
+      --warn-bg: #fff4e0;
+      --warn-bdr: #ecd19b;
+      --warn-text: #6f4000;
+      --amber-a: #f4b434;
+      --amber-b: #d98c0d;
+      --info-fg: #52606d;
+      --info-bg: #e8edf2;
+      --chk-bdr: #96a0ac;
+      --btn-bg: #ffffff;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0f1419;
+        --strip: #171e26;
+        --subtle: #141a21;
+        --select: #133238;
+        --row-line: #212a34;
+        --border: #2c3744;
+        --text: #e6edf3;
+        --muted: #98a6b5;
+        --teal: #18a9b3;
+        --teal-dark: #118c95;
+        --safe-fg: #57c78f;
+        --safe-bg: #122e22;
+        --warn-fg: #f0b44c;
+        --warn-bg: #2e2412;
+        --warn-bdr: #5c461c;
+        --warn-text: #f3c978;
+        --amber-a: #e3a734;
+        --amber-b: #b87c10;
+        --info-fg: #a8b7c6;
+        --info-bg: #1f2933;
+        --chk-bdr: #5c6a78;
+        --btn-bg: #1c2530;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0f1419;
+      --strip: #171e26;
+      --subtle: #141a21;
+      --select: #133238;
+      --row-line: #212a34;
+      --border: #2c3744;
+      --text: #e6edf3;
+      --muted: #98a6b5;
+      --teal: #18a9b3;
+      --teal-dark: #118c95;
+      --safe-fg: #57c78f;
+      --safe-bg: #122e22;
+      --warn-fg: #f0b44c;
+      --warn-bg: #2e2412;
+      --warn-bdr: #5c461c;
+      --warn-text: #f3c978;
+      --amber-a: #e3a734;
+      --amber-b: #b87c10;
+      --info-fg: #a8b7c6;
+      --info-bg: #1f2933;
+      --chk-bdr: #5c6a78;
+      --btn-bg: #1c2530;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 15px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--teal); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--strip);
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+
+    .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+
+    /* Top hairline bar */
+    header { background: var(--strip); border-bottom: 1px solid var(--border); }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 54px;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 16px;
+      color: var(--text);
+    }
+    .brand:hover { text-decoration: none; }
+    .beta-pill {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--warn-fg);
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-bdr);
+      padding: 1px 7px;
+      border-radius: 4px;
+    }
+    .nav-links { display: flex; align-items: center; gap: 16px; font-size: 14px; }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .theme-btn {
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--btn-bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+    .theme-btn:hover { background: var(--subtle); }
+
+    /* Hero */
+    .hero { padding: 44px 0 28px; }
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: clamp(28px, 4.4vw, 40px);
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+    }
+    .hero p.lead {
+      margin: 0 0 22px;
+      max-width: 660px;
+      font-size: 17px;
+      color: var(--muted);
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      font-size: 14px;
+      font-weight: 600;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--btn-bg);
+      color: var(--text);
+    }
+    .btn:hover { background: var(--strip); text-decoration: none; }
+    .btn-primary { background: var(--teal); border-color: var(--teal); color: #ffffff; }
+    .btn-primary:hover { background: var(--teal-dark); border-color: var(--teal-dark); }
+    .meta-note { font-size: 13px; color: var(--muted); margin: 0; }
+
+    /* Notice strip */
+    .notice {
+      margin: 18px 0 26px;
+      padding: 11px 14px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-bdr);
+      border-radius: 4px;
+      font-size: 13.5px;
+      color: var(--warn-text);
+    }
+
+    /* Accurate mockup of DiskLight.exe Review screen */
+    .mock {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--bg);
+      margin-bottom: 42px;
+      font-size: 12.5px;
+    }
+    .win-titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .win-title-l { display: inline-flex; align-items: center; gap: 7px; color: var(--text); }
+    .win-dots { letter-spacing: 8px; font-size: 11px; color: var(--muted); }
+
+    .mock-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 14px;
+      background: var(--strip);
+      border-bottom: 1px solid var(--border);
+    }
+    .mock-brand { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13px; color: var(--text); }
+    .teal-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--teal); display: inline-block; }
+    .drive-wrap { flex: 1; max-width: 330px; }
+    .drive-cap { font-size: 11px; color: var(--muted); margin-bottom: 3px; white-space: nowrap; }
+    .drive-bar {
+      display: flex;
+      height: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      overflow: hidden;
+    }
+    .seg-used { width: 52%; background: var(--teal); }
+    .seg-q {
+      width: 7%;
+      background: repeating-linear-gradient(
+        -45deg,
+        var(--amber-a),
+        var(--amber-a) 4px,
+        var(--amber-b) 4px,
+        var(--amber-b) 6px
+      );
+    }
+    .mock-btns { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text); }
+    .mock-btn {
+      padding: 4px 10px;
+      border: 1px solid var(--border);
+      background: var(--btn-bg);
+      border-radius: 3px;
+      white-space: nowrap;
+      color: var(--text);
+    }
+
+    /* Filter pills + search strip matching Stage 2 */
+    .mock-filters {
+      padding: 10px 14px 8px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .fpill {
+      padding: 4px 11px;
+      border: 1px solid var(--border);
+      background: var(--btn-bg);
+      border-radius: 3px;
+      font-size: 11.5px;
+      color: var(--text);
+    }
+    .fpill.on { border-color: var(--teal); background: var(--select); font-weight: 600; }
+    .search-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .fake-edit {
+      width: 240px;
+      max-width: 100%;
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 11.5px;
+      border-radius: 2px;
+    }
+
+    .mock-body {
+      display: grid;
+      grid-template-columns: 1.65fr 1fr;
+      min-height: 230px;
+    }
+    .mock-list { border-right: 1px solid var(--border); }
+    .row {
+      display: grid;
+      grid-template-columns: 12px 14px 1fr auto auto;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--row-line);
+      font-size: 12.5px;
+    }
+    .row.sub { padding-left: 34px; grid-template-columns: 14px 1fr auto; }
+    .row.active { background: var(--select); }
+    .chev { color: var(--muted); font-size: 10px; text-align: center; }
+    .chk {
+      width: 13px; height: 13px;
+      border: 1px solid var(--chk-bdr);
+      background: var(--bg);
+      display: inline-block;
+      border-radius: 2px;
+      position: relative;
+    }
+    .chk.on { background: var(--teal); border-color: var(--teal); }
+    .chk.on::after {
+      content: "";
+      position: absolute;
+      left: 3.5px; top: 1px;
+      width: 4px; height: 7px;
+      border: solid #fff;
+      border-width: 0 2px 2px 0;
+      transform: rotate(42deg);
+    }
+    .chk.none { border: none; background: transparent; }
+    .row-name { font-weight: 600; color: var(--text); }
+    .row.sub .row-name { font-weight: 400; color: var(--muted); }
+    .pill { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 10px; }
+    .p-safe { color: var(--safe-fg); background: var(--safe-bg); }
+    .p-check { color: var(--warn-fg); background: var(--warn-bg); }
+    .p-info { color: var(--info-fg); background: var(--info-bg); }
+    .sz { font-variant-numeric: tabular-nums; min-width: 58px; text-align: right; color: var(--text); }
+
+    .mock-insp {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 14px 16px;
+    }
+    .mock-insp h3 { margin: 0 0 6px; font-size: 13.5px; }
+    .insp-meta { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); margin-bottom: 10px; }
+    .mock-insp p { margin: 0 0 10px; color: var(--text); font-size: 12px; }
+    .mock-lh { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    .mock-kv { display: flex; justify-content: space-between; font-size: 11.5px; padding: 1.5px 0; color: var(--muted); }
+    .mock-kv span:first-child { color: var(--text); }
+    .insp-btn-row { margin-top: 12px; display: flex; gap: 6px; }
+
+    .mock-foot {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 14px;
+      background: var(--strip);
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .foot-left { display: flex; align-items: center; gap: 10px; }
+    .foot-right { display: flex; align-items: center; gap: 8px; }
+    .mock-cta {
+      background: var(--teal);
+      color: #fff;
+      font-weight: 600;
+      padding: 5px 14px;
+      border-radius: 5px;
+      font-size: 12px;
+    }
+
+    /* Feature cards */
+    section { padding: 24px 0; }
+    h2 { font-size: 20px; margin: 0 0 14px; letter-spacing: -0.01em; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 16px;
+      background: var(--subtle);
+    }
+    .card h3 { margin: 0 0 6px; font-size: 15px; }
+    .card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+    /* Safety table */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { background: var(--strip); font-size: 13px; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+
+    /* Code box */
+    pre {
+      margin: 10px 0 0;
+      padding: 12px 14px;
+      background: var(--strip);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text);
+    }
+    pre code { background: transparent; border: none; padding: 0; }
+
+    footer {
+      margin-top: 38px;
+      padding: 22px 0;
+      border-top: 1px solid var(--border);
+      background: var(--strip);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .foot-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+
+    @media (max-width: 760px) {
+      .mock-body { grid-template-columns: 1fr; }
+      .mock-list { border-right: none; border-bottom: 1px solid var(--border); }
+      .grid3 { grid-template-columns: 1fr; }
+      .mock-btns .hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="#">
+        <svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="4" y="4" width="56" height="56" rx="10" fill="#23303d"/>
+          <circle cx="32" cy="31" r="18" fill="#d7e0ea"/>
+          <path d="M32 31 L40.5 15.1 A18 18 0 0 1 42.1 45.9 Z" fill="#00a8b2"/>
+          <path d="M32 31 L42.1 45.9 A18 18 0 0 1 32 49 Z" fill="#f2b02e"/>
+          <circle cx="32" cy="31" r="6.5" fill="#1c2631"/>
+          <line x1="16" y1="54" x2="40" y2="54" stroke="#00c4cc" stroke-width="2.5"/>
+          <line x1="42" y1="54" x2="48" y2="54" stroke="#f2b02e" stroke-width="2.5"/>
+        </svg>
+        <span>DiskLight</span>
+        <span class="beta-pill">v0.1 beta</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#safety">Safety</a>
+        <a href="#developers">For Developers</a>
+        <a href="https://github.com/Cobalt-40/DiskLight">GitHub</a>
+        <a href="https://github.com/Cobalt-40/DiskLight/issues">Issues</a>
+        <button class="theme-btn" id="themeToggle" type="button" aria-label="Toggle dark mode">Dark</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="hero">
+      <h1>Safe, offline, reversible<br>disk cleaner for Windows.</h1>
+      <p class="lead">
+        A tiny ~250&nbsp;KB native utility written in <strong>100% pure C</strong> against the Win32 API.
+        See what is filling your drive in plain English, move selected junk to a restorable Quarantine folder,
+        and keep zero network code on your PC.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/Cobalt-40/DiskLight/releases/download/v0.1-beta/DiskLight-v0.1-beta-win64-setup.exe">
+          Download Installer (.exe · 2.1 MB)
+        </a>
+        <a class="btn" href="https://github.com/Cobalt-40/DiskLight/releases/download/v0.1-beta/DiskLight-v0.1-beta-win64-portable.zip">
+          Portable (.zip · 126 KB)
+        </a>
+        <a class="btn" href="https://github.com/Cobalt-40/DiskLight/releases/download/v0.1-beta/SHA256SUMS.txt">
+          SHA-256
+        </a>
+      </div>
+      <p class="meta-note">
+        64-bit Windows 10 &amp; 11 · MIT License · Per-user installer (no admin password needed) ·
+        <a href="https://github.com/Cobalt-40/DiskLight/releases/tag/v0.1-beta">All release details</a>
+      </p>
+
+      <div class="notice">
+        <strong>Beta notice:</strong> DiskLight <code>v0.1 beta</code> ships <strong>unsigned</strong> while open-source code signing is planned, so Windows SmartScreen may show a warning on first run. Always back up important data before cleaning.
+      </div>
+    </div>
+
+    <!-- Layout preview matching the real DiskLight.exe Review screen -->
+    <div class="mock" aria-label="DiskLight Review screen layout preview">
+      <div class="win-titlebar">
+        <span class="win-title-l"><span class="teal-dot"></span> DiskLight (beta)</span>
+        <span class="win-dots">— □ ×</span>
+      </div>
+      <div class="mock-top">
+        <div class="mock-brand"><span class="teal-dot"></span> DiskLight</div>
+        <div class="drive-wrap">
+          <div class="drive-cap">C:&nbsp; 101 GB free&nbsp; (2.4 GB in Quarantine)&nbsp; ▾</div>
+          <div class="drive-bar"><div class="seg-used"></div><div class="seg-q"></div></div>
+        </div>
+        <div class="mock-btns">
+          <span class="mock-btn hide-sm">Restart as Admin</span>
+          <span class="mock-btn">Quarantine (2.4 GB)</span>
+          <span class="mock-btn">⚙</span>
+        </div>
+      </div>
+
+      <div class="mock-filters">
+        <div class="pill-row">
+          <span class="fpill on">All 9.6 GB</span>
+          <span class="fpill">Safe 2.4 GB</span>
+          <span class="fpill">Check 692 MB</span>
+          <span class="fpill">Info 6.5 GB</span>
+          <span class="fpill">Skipped 0 B</span>
+        </div>
+        <div class="search-row">
+          <span class="fake-edit">Filter... (Ctrl+F)</span>
+          <span class="mock-btn">Select Safe</span>
+          <span class="mock-btn">None</span>
+        </div>
+      </div>
+
+      <div class="mock-body">
+        <div class="mock-list">
+          <div class="row active">
+            <span class="chev">▾</span>
+            <span class="chk on"></span>
+            <span class="row-name">Chrome Cache</span>
+            <span class="pill p-safe">Safe</span>
+            <span class="sz">1.3 GB</span>
+          </div>
+          <div class="row sub">
+            <span class="chk on"></span>
+            <span class="row-name">data_3</span>
+            <span class="sz">182 MB</span>
+          </div>
+          <div class="row sub">
+            <span class="chk on"></span>
+            <span class="row-name">data_2</span>
+            <span class="sz">110 MB</span>
+          </div>
+          <div class="row">
+            <span class="chev">▸</span>
+            <span class="chk on"></span>
+            <span class="row-name">User Temp Files</span>
+            <span class="pill p-safe">Safe</span>
+            <span class="sz">1.1 GB</span>
+          </div>
+          <div class="row">
+            <span class="chev">▸</span>
+            <span class="chk"></span>
+            <span class="row-name">Old Installers (30d+)</span>
+            <span class="pill p-check">Check</span>
+            <span class="sz">482 MB</span>
+          </div>
+          <div class="row">
+            <span class="chev">▸</span>
+            <span class="chk"></span>
+            <span class="row-name">Duplicate: archive.zip (2 copies, 210 MB extra)</span>
+            <span class="pill p-check">Check</span>
+            <span class="sz">420 MB</span>
+          </div>
+          <div class="row">
+            <span class="chev"></span>
+            <span class="chk none"></span>
+            <span class="row-name">Windows Component Store (WinSxS)</span>
+            <span class="pill p-info">Info</span>
+            <span class="sz">System</span>
+          </div>
+        </div>
+
+        <div class="mock-insp">
+          <div>
+            <h3>Chrome Cache</h3>
+            <div class="insp-meta">
+              <span class="pill p-safe">Safe</span>
+              <span>1.3 GB · 10,857 files</span>
+            </div>
+            <p>Cached images, scripts, and GPU shaders. Logins, cookies, history, bookmarks, extensions, and site data are never touched.</p>
+            <div class="mock-lh">Largest files:</div>
+            <div class="mock-kv"><span>data_3</span><span>182 MB</span></div>
+            <div class="mock-kv"><span>data_2</span><span>110 MB</span></div>
+            <div class="mock-kv"><span>f_0004a1</span><span>18.4 MB</span></div>
+          </div>
+          <div class="insp-btn-row">
+            <span class="mock-btn">Open in Explorer</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="mock-foot">
+        <div class="foot-left">
+          <span class="mock-btn">← Modes</span>
+          <span>Selected: 2.4 GB (12,418 files) · Moves to Quarantine first (0 GB freed until emptied)</span>
+        </div>
+        <div class="foot-right">
+          <span class="mock-btn">Preview</span>
+          <span class="mock-cta">Move 2.4 GB →</span>
+        </div>
+      </div>
+    </div>
+
+    <section>
+      <h2>Why DiskLight</h2>
+      <div class="grid3">
+        <div class="card">
+          <h3>Tiny &amp; Dependency-Free</h3>
+          <p>Pure C17 calling the native Win32 API directly. Around <strong>250&nbsp;KB</strong> on disk and ~15&nbsp;MB RAM — no .NET, Electron, Qt, or runtime installers.</p>
+        </div>
+        <div class="card">
+          <h3>Strictly Offline</h3>
+          <p>No telemetry, no analytics, no update checks. Networking libraries (<code>wininet</code>, <code>winhttp</code>, <code>ws2_32</code>) are <strong>never linked</strong> — checked automatically on every build.</p>
+        </div>
+        <div class="card">
+          <h3>Reversible Quarantine</h3>
+          <p>Clean moves go to a per-drive, plain, browsable Quarantine folder with an atomic UTF-8 Undo manifest. Moving frees 0&nbsp;GB until emptied — DiskLight shows exact space math honestly.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="safety">
+      <h2>What It Cleans — And What It Never Touches</h2>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 50%;">Cleaned (Quarantine First)</th>
+            <th style="width: 50%;">Protected / Skipped Always</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Light Clean:</strong> your <code>%TEMP%</code>, closed browser caches (<code>Cache</code>, <code>Code Cache</code>, <code>GPUCache</code>, Firefox <code>cache2</code>), Discord / Steam / Spotify caches, app crash dumps, plus safe system caches when elevated.</td>
+            <td>Browser logins, cookies, history, bookmarks, extensions, <code>IndexedDB</code>, and <code>Service Worker</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Deep Clean (unchecked by default):</strong> installers 30d+ old in Downloads, large old files (100&nbsp;MB+, 90d+) in personal folders, and byte-verified duplicates (skipping hard links; always keeps at least 1 copy).</td>
+            <td>OneDrive / Dropbox / iCloud folders, cloud placeholders, USB/external drives, network shares, reparse points, <code>.git</code>, <code>node_modules</code>, and other Windows user accounts.</td>
+          </tr>
+          <tr>
+            <td><strong>Windows-managed Info rows:</strong> <code>WinSxS</code>, <code>hiberfil.sys</code>, <code>pagefile.sys</code>, <code>Windows.old</code>, and WSL/Docker <code>ext4.vhdx</code> shown read-only with a <strong>Copy command</strong> button.</td>
+            <td><code>System32</code>, <code>Program Files</code>, <code>ProgramData</code>, drive roots, <code>.ssh</code> / <code>.gnupg</code>, and Quarantine metadata — enforced by a hard deny-list inside the move engine itself.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="meta-note" style="margin-top: 10px;">
+        <strong>Portable mode:</strong> create an empty file named <code>portable.txt</code> next to <code>DiskLight.exe</code> to keep settings and <code>C:</code> Quarantine data inside the same folder.
+      </p>
+    </section>
+
+    <section id="developers">
+      <h2>For Developers (Optional)</h2>
+      <p style="margin: 0; color: var(--muted); font-size: 14px;">
+        Regular users only need the Download buttons at the top. If you want to inspect or compile DiskLight yourself, it builds with 64-bit MinGW-w64 or Visual Studio MSVC (<code>/W4 /WX</code>) — no CMake needed:
+      </p>
+      <pre><code>mingw32-make release    # builds stripped build\DiskLight.exe + DLL check
+mingw32-make test       # runs all 4 headless unit test suites
+build.bat msvc          # build &amp; test with Visual Studio x64 Developer Prompt</code></pre>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-row">
+      <span>MIT License · Copyright (c) 2026 <strong>Cobalt-40</strong> · Offline · Your account only · OneDrive, USB drives skipped · Reversible</span>
+      <span>Support: <a href="https://github.com/Cobalt-40/DiskLight/issues">GitHub Issues</a></span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var btn = document.getElementById("themeToggle");
+      var root = document.documentElement;
+      function isDark() {
+        var t = root.getAttribute("data-theme");
+        if (t === "dark") return true;
+        if (t === "light") return false;
+        return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      }
+      function sync() { btn.textContent = isDark() ? "Light" : "Dark"; }
+      btn.addEventListener("click", function () {
+        root.setAttribute("data-theme", isDark() ? "light" : "dark");
+        sync();
+      });
+      sync();
+    })();
+  </script>
+</body>
+</html>
