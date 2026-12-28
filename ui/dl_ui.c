@@ -151,6 +151,7 @@ typedef struct AppState {
     size_t          active_drive;
     bool            is_elevated;
     uint32_t        running_mask;
+    bool            recheck_still_running;
     UIStage         stage;
     DL_ScanMode     mode;
     uint32_t        custom_mask;
@@ -506,6 +507,12 @@ static void calc_q_selection(const AppState *s, uint64_t *out_bytes, uint64_t *o
     if (out_files) *out_files = f;
 }
 
+static const wchar_t *path_basename_ptr(const wchar_t *path) {
+    if (!path) return L"";
+    const wchar_t *sep = wcsrchr(path, L'\\');
+    return sep ? (sep + 1) : path;
+}
+
 static bool wstr_icontains(const wchar_t *hay, const wchar_t *needle) {
     if (!needle || needle[0] == L'\0') return true;
     if (!hay) return false;
@@ -517,6 +524,20 @@ static bool wstr_icontains(const wchar_t *hay, const wchar_t *needle) {
         }
     }
     return false;
+}
+
+static void trim_wstr(wchar_t *s) {
+    if (!s) return;
+    size_t start = 0;
+    while (s[start] == L' ' || s[start] == L'\t') start++;
+    if (start > 0) {
+        size_t len = wcslen(s + start);
+        wmemmove(s, s + start, len + 1);
+    }
+    size_t len = wcslen(s);
+    while (len > 0 && (s[len - 1] == L' ' || s[len - 1] == L'\t')) {
+        s[--len] = L'\0';
+    }
 }
 
 static void rows_push(AppState *s, DisplayRow r) {
@@ -544,7 +565,8 @@ static void rebuild_display_rows(AppState *s) {
             if (!title_hit && s->filter_text[0] != L'\0') {
                 bool any_file_hit = false;
                 for (size_t j = 0; j < g->files_len; j++) {
-                    if (wstr_icontains(g->files[j].path, s->filter_text)) {
+                    /* Match filename only (avoids matching C:\Users\<username>\ on every row). */
+                    if (wstr_icontains(path_basename_ptr(g->files[j].path), s->filter_text)) {
                         any_file_hit = true;
                         break;
                     }
@@ -559,7 +581,7 @@ static void rebuild_display_rows(AppState *s) {
                 size_t shown = 0;
                 size_t matched_total = 0;
                 for (size_t j = 0; j < g->files_len; j++) {
-                    if (!title_hit && !wstr_icontains(g->files[j].path, s->filter_text)) continue;
+                    if (!title_hit && !wstr_icontains(path_basename_ptr(g->files[j].path), s->filter_text)) continue;
                     matched_total++;
                     if (shown < 250) {
                         DisplayRow fr = { false, false, false, 0, i, j };
@@ -1040,12 +1062,29 @@ static void paint_launch_stage(AppState *s, HDC hdc, int w, int h) {
         wchar_t qb[32], msg[200];
         dl_format_bytes(s->q_total_bytes, qb, 32);
         swprintf(msg, 200, big
-                 ? L"!  Quarantine is getting big: %ls waiting on disk (frees 0 GB until emptied)"
-                 : L"!  Quarantine holds %ls from earlier (frees 0 GB until emptied)", qb);
-        HFONT of = (HFONT)SelectObject(hdc, s->font_bold);
+                 ? L"Quarantine is getting big: %ls waiting on disk (frees 0 GB until emptied)"
+                 : L"Quarantine holds %ls from earlier (frees 0 GB until emptied)", qb);
+
+        /* Crisp amber circle badge with '!' */
+        int bsz = dl_scale(18, d);
+        int bx  = rb.left + dl_scale(10, d);
+        int by2 = rb.top + ((rb.bottom - rb.top) - bsz) / 2;
+        HBRUSH ab = CreateSolidBrush(DL_CLR_WARN_FG);
+        HPEN ap = (HPEN)SelectObject(hdc, GetStockObject(NULL_PEN));
+        HBRUSH oa = (HBRUSH)SelectObject(hdc, ab);
+        Ellipse(hdc, bx, by2, bx + bsz, by2 + bsz);
+        SelectObject(hdc, oa);
+        SelectObject(hdc, ap);
+        DeleteObject(ab);
+        HFONT of = (HFONT)SelectObject(hdc, s->font_small);
+        SetTextColor(hdc, RGB(255, 255, 255));
+        RECT rbang = { bx, by2, bx + bsz, by2 + bsz };
+        DrawTextW(hdc, L"!", -1, &rbang, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        SelectObject(hdc, s->font_bold);
         SetTextColor(hdc, DL_CLR_WARN_FG);
-        RECT rt = { rb.left + dl_scale(12, d), rb.top, rb.right - dl_scale(160, d), rb.bottom };
-        DrawTextW(hdc, msg, -1, &rt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        RECT rt = { bx + bsz + dl_scale(10, d), rb.top, rb.right - dl_scale(160, d), rb.bottom };
+        DrawTextW(hdc, msg, -1, &rt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         SelectObject(hdc, of);
         y += dl_scale(44, d);
     }
@@ -1059,12 +1098,30 @@ static void paint_launch_stage(AppState *s, HDC hdc, int w, int h) {
         FrameRect(hdc, &rb, bdr);
         DeleteObject(bdr);
 
-        wchar_t apps[200], msg[300];
+        /* Crisp slate circle badge with 'i' */
+        int bsz = dl_scale(18, d);
+        int bx  = rb.left + dl_scale(10, d);
+        int by2 = rb.top + ((rb.bottom - rb.top) - bsz) / 2;
+        HBRUSH ib = CreateSolidBrush(DL_CLR_INFO_FG);
+        HPEN ip = (HPEN)SelectObject(hdc, GetStockObject(NULL_PEN));
+        HBRUSH oi = (HBRUSH)SelectObject(hdc, ib);
+        Ellipse(hdc, bx, by2, bx + bsz, by2 + bsz);
+        SelectObject(hdc, oi);
+        SelectObject(hdc, ip);
+        DeleteObject(ib);
+        HFONT of = (HFONT)SelectObject(hdc, s->font_small);
+        SetTextColor(hdc, RGB(255, 255, 255));
+        RECT ri = { bx, by2, bx + bsz, by2 + bsz };
+        DrawTextW(hdc, L"i", -1, &ri, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        wchar_t apps[200], msg[320];
         dl_format_running_apps(s->running_mask, apps, 200);
-        swprintf(msg, 300, L"i  Running: %ls  (close to unlock more space)", apps);
-        HFONT of = (HFONT)SelectObject(hdc, s->font_ui);
+        swprintf(msg, 320, s->recheck_still_running
+                 ? L"Still running: %ls  \x2014  close background/tray apps to unlock more space"
+                 : L"Running: %ls  \x2014  close to unlock more space", apps);
+        SelectObject(hdc, s->font_ui);
         SetTextColor(hdc, DL_CLR_INFO_FG);
-        RECT rt = { rb.left + dl_scale(12, d), rb.top, rb.right - dl_scale(120, d), rb.bottom };
+        RECT rt = { bx + bsz + dl_scale(10, d), rb.top, rb.right - dl_scale(120, d), rb.bottom };
         DrawTextW(hdc, msg, -1, &rt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         SelectObject(hdc, of);
         y += dl_scale(44, d);
@@ -1088,7 +1145,7 @@ static void paint_launch_stage(AppState *s, HDC hdc, int w, int h) {
     RECT rf = { lx, h - dl_scale(38, d), w - lx, h - dl_scale(14, d) };
     const wchar_t *foot = s->cfg.storage_readonly_warning
         ? L"Note: Portable folder was read-only; using %LOCALAPPDATA%\\DiskLight  \x00B7  Offline  \x00B7  Reversible"
-        : L"Offline  \x00B7  Your account only  \x00B7  OneDrive & USB drives skipped  \x00B7  Reversible";
+        : L"Offline  \x00B7  Your account only  \x00B7  OneDrive, USB drives skipped  \x00B7  Reversible";
     DrawTextW(hdc, foot, -1, &rf, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     SelectObject(hdc, of);
 }
@@ -1531,9 +1588,14 @@ static LRESULT CALLBACK list_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (s->rows_len == 0) {
             HFONT of = (HFONT)SelectObject(mem, s->font_ui);
             SetTextColor(mem, DL_CLR_TEXT_MUTED);
-            const wchar_t *empty = (s->stage == STAGE_QUARANTINE)
-                ? L"Nothing waiting in Quarantine."
-                : L"No matching items for this filter.";
+            wchar_t empty_buf[200];
+            const wchar_t *empty = L"No matching items for this filter.";
+            if (s->stage == STAGE_QUARANTINE) {
+                empty = L"Nothing waiting in Quarantine.";
+            } else if (s->filter_text[0] != L'\0') {
+                swprintf(empty_buf, 200, L"No matches for \"%ls\".", s->filter_text);
+                empty = empty_buf;
+            }
             DrawTextW(mem, empty, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             SelectObject(mem, of);
         } else {
@@ -2222,16 +2284,36 @@ static void handle_delete_selected(AppState *s, bool empty_all) {
     }
     if (count == 0) return;
 
-    wchar_t sz[32], cnt[32], prompt[320];
+    wchar_t sz[32], cnt[32], prompt[420];
     dl_format_bytes(bytes, sz, 32);
     dl_format_count(count, cnt, 32);
-    swprintf(prompt, 320, L"Permanently delete %ls file(s) (%ls)?\n\nThis cannot be undone.", cnt, sz);
-    if (MessageBoxW(s->hwnd, prompt, L"DiskLight — Permanent Delete",
+
+    if (s->active_drive < s->drive_count) {
+        wchar_t f1[32], f2[32];
+        uint64_t cur_free = s->drives[s->active_drive].free_bytes;
+        uint64_t est_gain = empty_all ? s->drives[s->active_drive].quarantine_bytes : bytes;
+        dl_format_bytes(cur_free, f1, 32);
+        dl_format_bytes(cur_free + est_gain, f2, 32);
+        swprintf(prompt, 420,
+                 L"Permanently delete %ls file(s) (%ls) from Quarantine?\n\n"
+                 L"Estimated %lc: free space:  %ls  \x2192  %ls\n"
+                 L"This cannot be undone (files bypass Recycle Bin).",
+                 cnt, sz, s->drives[s->active_drive].root[0], f1, f2);
+    } else {
+        swprintf(prompt, 420,
+                 L"Permanently delete %ls file(s) (%ls) from Quarantine?\n\n"
+                 L"This cannot be undone (files bypass Recycle Bin).", cnt, sz);
+    }
+    const wchar_t *confirm_title = empty_all
+        ? L"DiskLight \x2014 Empty Quarantine?"
+        : L"DiskLight \x2014 Permanently Delete?";
+    if (MessageBoxW(s->hwnd, prompt, confirm_title,
                     MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
         return;
     }
 
     DL_QDeleteResult dr;
+    memset(&dr, 0, sizeof(dr));
     if (empty_all) {
         dl_quarantine_empty_all(&s->qlist, &dr);
     } else {
@@ -2247,6 +2329,21 @@ static void handle_delete_selected(AppState *s, bool empty_all) {
     }
     refresh_drives_and_quarantine(s);
     layout_controls(s);
+
+    wchar_t dcnt[32], dsz[32], dmsg[320];
+    dl_format_count(dr.deleted_count, dcnt, 32);
+    dl_format_bytes(dr.deleted_bytes, dsz, 32);
+    if (s->active_drive < s->drive_count) {
+        wchar_t now_free[32];
+        dl_format_bytes(s->drives[s->active_drive].free_bytes, now_free, 32);
+        swprintf(dmsg, 320,
+                 L"Permanently deleted %ls file(s).\n"
+                 L"Space freed: %ls  (%lc: now has %ls free).",
+                 dcnt, dsz, s->drives[s->active_drive].root[0], now_free);
+    } else {
+        swprintf(dmsg, 320, L"Permanently deleted %ls file(s).\nSpace freed: %ls.", dcnt, dsz);
+    }
+    MessageBoxW(s->hwnd, dmsg, L"DiskLight \x2014 Space Freed", MB_OK | MB_ICONINFORMATION);
 }
 
 static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -2516,19 +2613,39 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         s->pending_move_items = NULL;
         s->pending_move_count = 0;
 
-        wchar_t msz[32], done_msg[256];
+        wchar_t msz[32], mcnt[32], done_msg[420];
         dl_format_bytes(s->pending_move.moved_bytes, msz, 32);
-        if (s->pending_move.skipped_count > 0) {
-            swprintf(done_msg, 256, L"Moved %llu file(s) (%ls).\nSkipped %llu file(s) that were in use, protected, or missing.",
-                     (unsigned long long)s->pending_move.moved_count, msz,
-                     (unsigned long long)s->pending_move.skipped_count);
+        dl_format_count(s->pending_move.moved_count, mcnt, 32);
+        const wchar_t *popup_title = s->cfg.use_recycle_bin
+            ? L"DiskLight \x2014 Sent to Recycle Bin"
+            : L"DiskLight \x2014 Moved to Quarantine";
+        if (s->cfg.use_recycle_bin) {
+            if (s->pending_move.skipped_count > 0) {
+                swprintf(done_msg, 420,
+                         L"Sent %ls file(s) (%ls) to Windows Recycle Bin.\n"
+                         L"Skipped %llu file(s) that were in use, protected, or missing.",
+                         mcnt, msz, (unsigned long long)s->pending_move.skipped_count);
+            } else {
+                swprintf(done_msg, 420,
+                         L"Sent %ls file(s) (%ls) to Windows Recycle Bin.", mcnt, msz);
+            }
         } else {
-            swprintf(done_msg, 256, L"Moved %llu file(s) (%ls) to %ls.",
-                     (unsigned long long)s->pending_move.moved_count, msz,
-                     s->cfg.use_recycle_bin ? L"Windows Recycle Bin" : L"Quarantine");
+            if (s->pending_move.skipped_count > 0) {
+                swprintf(done_msg, 420,
+                         L"Moved %ls file(s) (%ls) to Quarantine.\n"
+                         L"Skipped %llu file(s) that were in use, protected, or missing.\n\n"
+                         L"Space freed so far: 0 GB \x2014 files stay plain and restorable "
+                         L"until you delete them inside Quarantine.",
+                         mcnt, msz, (unsigned long long)s->pending_move.skipped_count);
+            } else {
+                swprintf(done_msg, 420,
+                         L"Moved %ls file(s) (%ls) to Quarantine.\n\n"
+                         L"Space freed so far: 0 GB \x2014 files stay plain and restorable "
+                         L"until you delete them inside Quarantine.", mcnt, msz);
+            }
         }
         dl_q_move_result_free(&s->pending_move);
-        MessageBoxW(hwnd, done_msg, L"DiskLight", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(hwnd, done_msg, popup_title, MB_OK | MB_ICONINFORMATION);
 
         refresh_drives_and_quarantine(s);
         free_scan_ui_state(s);
@@ -2544,9 +2661,11 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         if (id == IDC_EDIT_FILTER && code == EN_CHANGE) {
             GetWindowTextW(s->c_edit_filter, s->filter_text, 128);
+            trim_wstr(s->filter_text);
             s->scroll_y = 0;
             rebuild_display_rows(s);
             update_dynamic_labels(s);
+            InvalidateRect(s->hwnd_list, NULL, FALSE);
             InvalidateRect(hwnd, &s->rc_inspector, FALSE);
             return 0;
         }
@@ -2579,11 +2698,17 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             break;
         case IDC_BTN_BANNER_RECHECK:
-        case IDC_BTN_INS_RECHECK:
+        case IDC_BTN_INS_RECHECK: {
+            uint32_t prev = s->running_mask;
             s->running_mask = dl_detect_running_apps();
+            s->recheck_still_running = (s->running_mask != DL_APP_NONE && s->running_mask == prev);
             if (s->stage == STAGE_REVIEW) start_scan(s);
-            else layout_controls(s);
+            else {
+                layout_controls(s);
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
             break;
+        }
         case IDC_RADIO_LIGHT:  s->mode = DL_MODE_LIGHT;  layout_controls(s); break;
         case IDC_RADIO_DEEP:   s->mode = DL_MODE_DEEP;   layout_controls(s); break;
         case IDC_RADIO_CUSTOM: s->mode = DL_MODE_CUSTOM; layout_controls(s); break;
