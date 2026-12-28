@@ -50,10 +50,16 @@ Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -Force
 $exeHash = (Get-FileHash "$root\build\DiskLight.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
 $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
 
-@(
+$sums = @(
     "$zipHash  $pkgName.zip"
     "$exeHash  DiskLight.exe"
-) | Set-Content -Path $sumPath -Encoding Ascii
+)
+$setupPath = Join-Path $root "dist\DiskLight-$Version-win64-setup.exe"
+if (Test-Path $setupPath) {
+    $setupHash = (Get-FileHash $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sums += "$setupHash  DiskLight-$Version-win64-setup.exe"
+}
+$sums | Set-Content -Path $sumPath -Encoding Ascii
 
 Write-Host ""
 Write-Host "Done!"
