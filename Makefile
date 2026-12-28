@@ -44,8 +44,16 @@ app: $(APP_BIN) check-deps
 release: LDFLAGS += -s
 release: $(APP_BIN) check-deps
 
+# Cross-shell support: pass POSIX_SH=1 when invoking under MSYS2 /bin/sh (as in CI).
+POSIX_SH ?= 0
+IS_POSIX_SH := $(POSIX_SH)
+
 $(BUILD_DIR):
+ifeq ($(IS_POSIX_SH),1)
+	@mkdir -p "$(BUILD_DIR)"
+else
 	@if not exist "$(BUILD_DIR)" mkdir "$(BUILD_DIR)"
+endif
 
 $(BUILD_DIR)/dl_format.o: core/dl_format.c core/dl_format.h core/dl_types.h core/strings_en.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -81,7 +89,11 @@ $(BUILD_DIR)/main.o: ui/main.c ui/dl_ui.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/DiskLight_res.o: res/DiskLight.rc res/DiskLight.manifest res/DiskLight.ico | $(BUILD_DIR)
+ifeq ($(IS_POSIX_SH),1)
+	$(WINDRES) -Ires res/DiskLight.rc -O coff -o $@
+else
 	$(subst /,\,$(WINDRES)) -Ires res/DiskLight.rc -O coff -o $@
+endif
 
 $(APP_BIN): $(CORE_OBJS) $(UI_OBJS) res/mingw_manifest.spec | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -specs=res/mingw_manifest.spec $(CORE_OBJS) $(UI_OBJS) -o $@ -mwindows -municode $(LDFLAGS) $(SYS_LIBS)
@@ -99,15 +111,32 @@ $(TEST_STEP5_BIN): $(CORE_OBJS) tests/test_step5.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(CORE_OBJS) tests/test_step5.c -o $@ $(LDFLAGS) $(SYS_LIBS)
 
 test: $(TEST_CORE_BIN) $(TEST_SCAN_BIN) $(TEST_QUAR_BIN) $(TEST_STEP5_BIN)
+ifeq ($(IS_POSIX_SH),1)
+	./$(TEST_CORE_BIN)
+	./$(TEST_SCAN_BIN)
+	./$(TEST_QUAR_BIN)
+	./$(TEST_STEP5_BIN)
+else
 	$(subst /,\,$(TEST_CORE_BIN))
 	$(subst /,\,$(TEST_SCAN_BIN))
 	$(subst /,\,$(TEST_QUAR_BIN))
 	$(subst /,\,$(TEST_STEP5_BIN))
+endif
 
 check-deps: $(APP_BIN)
 	@echo Checking imported DLLs on $(APP_BIN)...
+ifeq ($(IS_POSIX_SH),1)
+	@$(OBJDUMP) -p $(APP_BIN) | grep -i "DLL Name:"
+	@! $(OBJDUMP) -p $(APP_BIN) | grep -iE "DLL Name:.*(wininet|winhttp|ws2_32|wsock32|libgcc|libwinpthread|libstdc\+\+)"
+	@echo "DLL check passed: zero network or extra runtime DLLs."
+else
 	@$(subst /,\,$(OBJDUMP)) -p $(subst /,\,$(APP_BIN)) | findstr /I /C:"DLL Name:"
 	@powershell -NoProfile -Command "$$d = & '$(OBJDUMP)' -p '$(APP_BIN)' | Select-String 'DLL Name:'; $$bad = $$d | Select-String -Pattern 'wininet|winhttp|ws2_32|wsock32|libgcc|libwinpthread|libstdc\+\+'; if ($$bad) { Write-Error ('Forbidden DLL import detected: ' + ($$bad -join ', ')); exit 1 } else { Write-Host 'DLL check passed: zero network or extra runtime DLLs.' }"
+endif
 
 clean:
+ifeq ($(IS_POSIX_SH),1)
+	@rm -rf "$(BUILD_DIR)"
+else
 	@if exist "$(BUILD_DIR)" rmdir /S /Q "$(BUILD_DIR)"
+endif

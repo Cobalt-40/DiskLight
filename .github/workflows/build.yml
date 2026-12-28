@@ -33,12 +33,12 @@ jobs:
       - name: Build stripped release executable & verify zero network DLLs
         shell: msys2 {0}
         run: |
-          make release CC=x86_64-w64-mingw32-gcc WINDRES=windres OBJDUMP=objdump
+          make release POSIX_SH=1 CC=x86_64-w64-mingw32-gcc WINDRES=windres OBJDUMP=objdump
 
       - name: Run headless unit tests
         shell: msys2 {0}
         run: |
-          make test CC=x86_64-w64-mingw32-gcc WINDRES=windres OBJDUMP=objdump
+          make test POSIX_SH=1 CC=x86_64-w64-mingw32-gcc WINDRES=windres OBJDUMP=objdump
 
       - name: Package portable zip & SHA-256 checksum
         run: |
@@ -72,4 +72,5 @@ jobs:
           arch: x64
 
       - name: Build DiskLight.exe and run unit tests with MSVC
+        shell: cmd
         run: build.bat msvc
