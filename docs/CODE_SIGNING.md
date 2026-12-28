@@ -24,7 +24,7 @@ DiskLight does **not** transfer any user information to other networked systems.
 
 ## Application Steps (For Maintainer)
 1. Push this commit to GitHub so the policy link below is live.
-2. Open **`https://signpath.io/oss-application`** and apply (free for open-source projects).
+2. Open **`https://signpath.org`** and click **Apply** (SignPath Foundation's free open-source portal — make sure **2FA/MFA** is enabled on your GitHub account first).
 3. Copy-paste these values into the form:
    - **Project name:** `DiskLight`
    - **Repository URL:** `https://github.com/Cobalt-40/DiskLight`
