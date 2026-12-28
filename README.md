@@ -62,5 +62,8 @@ build.bat msvc
 Support is provided via **GitHub Issues only** (no guaranteed response time):
 https://github.com/Cobalt-40/DiskLight/issues
 
+## Code Signing
+See [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) for our SignPath Foundation open-source code signing policy.
+
 ## License
 [MIT License](LICENSE) — Copyright (c) 2026 **Cobalt-40**.
