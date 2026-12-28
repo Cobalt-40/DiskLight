@@ -1111,8 +1111,9 @@ bool dl_scan_run(const DL_ScanOptions *opts, DL_ScanResult *out_result) {
                 const wchar_t *fp = dg->files[0].path;
                 const wchar_t *base = wcsrchr(fp, L'\\');
                 base = base ? (base + 1) : fp;
-                wchar_t title[320];
-                swprintf(title, 320, L"Duplicate: %ls (%zu copies)", base, dg->count);
+                wchar_t title[320], extra_s[32];
+                dl_format_bytes(dg->reclaimable_bytes, extra_s, 32);
+                swprintf(title, 320, L"Duplicate: %ls (%zu copies, %ls extra)", base, dg->count, extra_s);
                 wchar_t src_dir[512];
                 dl_wcs_copy(src_dir, 512, fp);
                 wchar_t *sep = wcsrchr(src_dir, L'\\');

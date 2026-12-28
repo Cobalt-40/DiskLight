@@ -76,6 +76,7 @@ enum {
     IDM_CTX_RESTORE,
     IDM_CTX_EXCLUDE,
     /* Settings dialog */
+    IDC_SET_OPEN_DIR = 3000,
     IDC_SET_DEST_Q = 3001,
     IDC_SET_DEST_RB,
     IDC_SET_OLD_DAYS,
@@ -193,8 +194,10 @@ typedef struct AppState {
     /* Layout rects for painted regions */
     RECT            rc_top;
     RECT            rc_drive_bar;
+    RECT            rc_drive_hit; /* full clickable label + bar region */
     RECT            rc_inspector;
     RECT            rc_status_bar;
+    int             progress_text_y;
 
     /* Controls */
     HWND c_btn_admin, c_btn_q, c_btn_settings;
@@ -736,13 +739,14 @@ static void layout_controls(AppState *s) {
         MoveWindow(s->c_btn_admin, rx, by, bw_adm, bh, TRUE);
     }
 
-    /* Drive bar hit rect */
+    /* Drive bar visual rect + generous hit rect covering caption & bar */
     int bar_x = dl_scale(132, d);
     int bar_max_r = rx - dl_scale(16, d);
     int bar_w = bar_max_r - bar_x;
     if (bar_w > dl_scale(340, d)) bar_w = dl_scale(340, d);
     if (bar_w < dl_scale(110, d)) bar_w = dl_scale(110, d);
     SetRect(&s->rc_drive_bar, bar_x, by + dl_scale(10, d), bar_x + bar_w, by + dl_scale(24, d));
+    SetRect(&s->rc_drive_hit, bar_x - dl_scale(6, d), dl_scale(2, d), bar_x + bar_w + dl_scale(6, d), top_h - dl_scale(2, d));
 
     bool st1 = (s->stage == STAGE_LAUNCH);
     bool st2 = (s->stage == STAGE_REVIEW);
@@ -803,6 +807,7 @@ static void layout_controls(AppState *s) {
     MoveWindow(s->c_btn_start, lx, cy, dl_scale(200, d), dl_scale(38, d), TRUE);
     MoveWindow(s->c_progress,  lx, cy + dl_scale(6, d), dl_scale(340, d), dl_scale(22, d), TRUE);
     MoveWindow(s->c_btn_cancel, lx + dl_scale(352, d), cy + dl_scale(2, d), dl_scale(96, d), dl_scale(30, d), TRUE);
+    s->progress_text_y = cy + dl_scale(36, d);
 
     /* Stage 2 controls */
     show_ctrl(s->c_pill_all, st2);
@@ -1073,7 +1078,7 @@ static void paint_launch_stage(AppState *s, HDC hdc, int w, int h) {
     if (s->is_scanning && s->progress_text[0] != L'\0') {
         SelectObject(hdc, s->font_small);
         SetTextColor(hdc, DL_CLR_TEXT_MUTED);
-        int py = y + dl_scale(206, d) + ((s->mode == DL_MODE_CUSTOM) ? dl_scale(72, d) : 0);
+        int py = s->progress_text_y;
         RECT rp = { lx, py, w - lx, py + dl_scale(22, d) };
         DrawTextW(hdc, s->progress_text, -1, &rp, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_PATH_ELLIPSIS);
     }
@@ -1160,9 +1165,20 @@ static void paint_inspector(AppState *s, HDC hdc) {
         /* Plain-English description */
         SelectObject(hdc, s->font_ui);
         SetTextColor(hdc, DL_CLR_TEXT);
-        RECT rdesc = { px, y, pr, y + dl_scale(88, d) };
+        RECT rdesc = { px, y, pr, y + dl_scale(82, d) };
         DrawTextW(hdc, g->plain_desc ? g->plain_desc : L"", -1, &rdesc, DT_LEFT | DT_TOP | DT_WORDBREAK);
-        y += dl_scale(94, d);
+        y += dl_scale(86, d);
+
+        if (g->skipped_count > 0) {
+            wchar_t sk_cnt[32], sk_msg[128];
+            dl_format_count(g->skipped_count, sk_cnt, 32);
+            swprintf(sk_msg, 128, L"Skipped: %ls item(s) (locked, cloud, or reparse)", sk_cnt);
+            SelectObject(hdc, s->font_small);
+            SetTextColor(hdc, DL_CLR_WARN_FG);
+            RECT rsk = { px, y, pr, y + dl_scale(20, d) };
+            DrawTextW(hdc, sk_msg, -1, &rsk, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
+            y += dl_scale(22, d);
+        }
 
         if (g->copy_command && g->copy_command[0] != L'\0') {
             SelectObject(hdc, s->font_small);
@@ -1913,7 +1929,7 @@ static void show_preview_dialog(AppState *s) {
             wchar_t sz[32], cnt[32], line[256];
             dl_format_bytes(gb, sz, 32);
             dl_format_count(gf, cnt, 32);
-            swprintf(line, 256, L"• %ls:  %ls (%ls files)\n", g->title ? g->title : L"", sz, cnt);
+            swprintf(line, 256, L"\x2022 %ls:  %ls (%ls files)\n", g->title ? g->title : L"", sz, cnt);
             dl_wcs_append(msg, 4096, line);
             total_b += gb;
             total_f += gf;
@@ -1953,8 +1969,12 @@ static LRESULT CALLBACK settings_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                  s->cfg.data_dir,
                  s->cfg.storage_readonly_warning ? L"  (portable folder read-only)" : L"");
         HWND hs = CreateWindowW(L"STATIC", st_txt, WS_CHILD | WS_VISIBLE | SS_PATHELLIPSIS | SS_NOPREFIX,
-                                x, y, w, dl_scale(20, d), hwnd, NULL, s->hinst, NULL);
+                                x, y + dl_scale(2, d), w - dl_scale(66, d), dl_scale(20, d), hwnd, NULL, s->hinst, NULL);
         set_ctrl_font(hs, s->font_small);
+        HWND hopen = CreateWindowW(L"BUTTON", L"Open", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                   x + w - dl_scale(58, d), y - dl_scale(2, d), dl_scale(58, d), dl_scale(24, d),
+                                   hwnd, (HMENU)(INT_PTR)IDC_SET_OPEN_DIR, s->hinst, NULL);
+        set_ctrl_font(hopen, s->font_small);
         y += dl_scale(32, d);
 
         HWND hd = CreateWindowW(L"STATIC", L"Destination when cleaning:", WS_CHILD | WS_VISIBLE,
@@ -2051,7 +2071,10 @@ static LRESULT CALLBACK settings_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
     }
     case WM_COMMAND: {
         int id = LOWORD(wp);
-        if (id == IDC_SET_EXCL_ADD) {
+        if (id == IDC_SET_OPEN_DIR) {
+            open_in_explorer(s->cfg.data_dir);
+            return 0;
+        } else if (id == IDC_SET_EXCL_ADD) {
             IFileOpenDialog *dlg = NULL;
             HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
             bool did_init = SUCCEEDED(hr);
@@ -2265,7 +2288,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         s->c_chk_info   = CreateWindowW(L"BUTTON", L"Windows-managed Info Rows", WS_CHILD | BS_AUTOCHECKBOX, 0, 0, 220, 24, hwnd, (HMENU)(INT_PTR)IDC_CHK_C_INFO, s->hinst, NULL);
         s->c_chk_dups   = CreateWindowW(L"BUTTON", L"Duplicate Files (personal folders)", WS_CHILD | BS_AUTOCHECKBOX, 0, 0, 230, 24, hwnd, (HMENU)(INT_PTR)IDC_CHK_C_DUPS, s->hinst, NULL);
 
-        s->c_btn_start  = CreateWindowW(L"BUTTON", L"Start Light Scan", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 0, 0, 200, 38, hwnd, (HMENU)(INT_PTR)IDC_BTN_START_SCAN, s->hinst, NULL);
+        s->c_btn_start  = CreateWindowW(L"BUTTON", L"Start Light Scan", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 200, 38, hwnd, (HMENU)(INT_PTR)IDC_BTN_START_SCAN, s->hinst, NULL);
         s->c_progress   = CreateWindowW(PROGRESS_CLASSW, NULL, WS_CHILD | PBS_MARQUEE, 0, 0, 300, 22, hwnd, (HMENU)(INT_PTR)IDC_PROGRESS_SCAN, s->hinst, NULL);
         s->c_btn_cancel = CreateWindowW(L"BUTTON", L"Cancel", WS_CHILD, 0, 0, 96, 30, hwnd, (HMENU)(INT_PTR)IDC_BTN_CANCEL_SCAN, s->hinst, NULL);
 
@@ -2289,7 +2312,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         s->c_btn_back_modes = CreateWindowW(L"BUTTON", L"\x2190 Modes", WS_CHILD, 0, 0, 100, 30, hwnd, (HMENU)(INT_PTR)IDC_BTN_BACK_MODES, s->hinst, NULL);
         s->c_btn_preview    = CreateWindowW(L"BUTTON", L"Preview", WS_CHILD, 0, 0, 92, 30, hwnd, (HMENU)(INT_PTR)IDC_BTN_PREVIEW, s->hinst, NULL);
-        s->c_btn_move       = CreateWindowW(L"BUTTON", L"Move \x2192", WS_CHILD | BS_DEFPUSHBUTTON, 0, 0, 150, 30, hwnd, (HMENU)(INT_PTR)IDC_BTN_MOVE, s->hinst, NULL);
+        s->c_btn_move       = CreateWindowW(L"BUTTON", L"Move \x2192", WS_CHILD | BS_OWNERDRAW, 0, 0, 150, 30, hwnd, (HMENU)(INT_PTR)IDC_BTN_MOVE, s->hinst, NULL);
 
         /* Stage 3 Quarantine */
         s->c_combo_q_group = CreateWindowW(L"COMBOBOX", NULL, WS_CHILD | CBS_DROPDOWNLIST, 0, 0, 130, 120, hwnd, (HMENU)(INT_PTR)IDC_COMBO_Q_GROUP, s->hinst, NULL);
@@ -2383,13 +2406,66 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         EndPaint(hwnd, &ps);
         return 0;
     }
+    case WM_SETCURSOR: {
+        if (LOWORD(lp) == HTCLIENT && s->drive_count > 1) {
+            POINT pt;
+            GetCursorPos(&pt);
+            ScreenToClient(hwnd, &pt);
+            if (PtInRect(&s->rc_drive_hit, pt)) {
+                SetCursor(LoadCursorW(NULL, IDC_HAND));
+                return TRUE;
+            }
+        }
+        break;
+    }
     case WM_LBUTTONDOWN: {
         POINT pt = { (int)(short)LOWORD(lp), (int)(short)HIWORD(lp) };
-        if (s->drive_count > 1 && PtInRect(&s->rc_drive_bar, pt)) {
+        if (s->drive_count > 1 && PtInRect(&s->rc_drive_hit, pt)) {
             s->active_drive = (s->active_drive + 1) % s->drive_count;
-            InvalidateRect(hwnd, NULL, FALSE);
+            InvalidateRect(hwnd, &s->rc_top, FALSE);
+            if (s->stage == STAGE_QUARANTINE) {
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
         }
         return 0;
+    }
+    case WM_DRAWITEM: {
+        const DRAWITEMSTRUCT *di = (const DRAWITEMSTRUCT *)lp;
+        if (di && di->CtlType == ODT_BUTTON &&
+            (di->CtlID == IDC_BTN_START_SCAN || di->CtlID == IDC_BTN_MOVE)) {
+            bool disabled = (di->itemState & ODS_DISABLED) != 0;
+            bool pressed  = (di->itemState & ODS_SELECTED) != 0;
+            COLORREF bg = disabled ? RGB(216, 222, 230) :
+                          pressed  ? DL_CLR_ACCENT_DARK : DL_CLR_ACCENT;
+            COLORREF fg = disabled ? RGB(108, 118, 129) : RGB(255, 255, 255);
+
+            HBRUSH br = CreateSolidBrush(bg);
+            HPEN pen = CreatePen(PS_SOLID, 1, bg);
+            HBRUSH ob = (HBRUSH)SelectObject(di->hDC, br);
+            HPEN op = (HPEN)SelectObject(di->hDC, pen);
+            RoundRect(di->hDC, di->rcItem.left, di->rcItem.top,
+                      di->rcItem.right, di->rcItem.bottom, 6, 6);
+            SelectObject(di->hDC, op);
+            SelectObject(di->hDC, ob);
+            DeleteObject(pen);
+            DeleteObject(br);
+
+            wchar_t txt[128] = L"";
+            GetWindowTextW(di->hwndItem, txt, 128);
+            SetBkMode(di->hDC, TRANSPARENT);
+            SetTextColor(di->hDC, fg);
+            HFONT of = (HFONT)SelectObject(di->hDC, s->font_bold);
+            RECT tr = di->rcItem;
+            DrawTextW(di->hDC, txt, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            SelectObject(di->hDC, of);
+            if (di->itemState & ODS_FOCUS) {
+                RECT fr = di->rcItem;
+                InflateRect(&fr, -3, -3);
+                DrawFocusRect(di->hDC, &fr);
+            }
+            return TRUE;
+        }
+        break;
     }
     case WM_CTLCOLORSTATIC: {
         HDC hdc = (HDC)wp;

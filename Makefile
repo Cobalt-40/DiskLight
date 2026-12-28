@@ -34,11 +34,15 @@ CFLAGS := -std=c17 -O2 -Wall -Wextra -Werror -Wpedantic \
 LDFLAGS  := -static-libgcc
 SYS_LIBS := -lkernel32 -luser32 -lgdi32 -lcomctl32 -lshell32 -ladvapi32 -lshlwapi -lole32 -luuid
 
-.PHONY: all app test check-deps clean
+.PHONY: all app release test check-deps clean
 
 all: app test
 
 app: $(APP_BIN) check-deps
+
+# Stripped release build (smaller portable executable, ready for Step 6).
+release: LDFLAGS += -s
+release: $(APP_BIN) check-deps
 
 $(BUILD_DIR):
 	@if not exist "$(BUILD_DIR)" mkdir "$(BUILD_DIR)"
