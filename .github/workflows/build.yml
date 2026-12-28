@@ -1,0 +1,75 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mingw-w64:
+    name: Build & Test (MinGW-w64 UCRT)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSYS2 UCRT64 toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            make
+
+      - name: Build stripped release executable & verify zero network DLLs
+        shell: msys2 {0}
+        run: |
+          make release CC=x86_64-w64-mingw32-gcc WINDRES=windres OBJDUMP=objdump
+
+      - name: Run headless unit tests
+        shell: msys2 {0}
+        run: |
+          make test CC=x86_64-w64-mingw32-gcc WINDRES=windres OBJDUMP=objdump
+
+      - name: Package portable zip & SHA-256 checksum
+        run: |
+          $stage = "dist/DiskLight-v0.1-beta-win64-portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "build/DiskLight.exe","LICENSE","README.md" $stage
+          Set-Content -Path "$stage/PORTABLE_MODE.txt" -Value "Create an empty file named portable.txt beside DiskLight.exe to enable portable mode." -Encoding Ascii
+          $zip = "dist/DiskLight-v0.1-beta-win64-portable.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  DiskLight-v0.1-beta-win64-portable.zip" | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding Ascii
+          Get-Content "dist/SHA256SUMS.txt"
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DiskLight-v0.1-beta-win64-portable
+          path: |
+            dist/DiskLight-v0.1-beta-win64-portable.zip
+            dist/SHA256SUMS.txt
+
+  msvc:
+    name: Build & Test (MSVC x64 /W4 /WX)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSVC Developer Prompt
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build DiskLight.exe and run unit tests with MSVC
+        run: build.bat msvc

@@ -11,7 +11,7 @@
 #define DL_STR_APP_VERSION       L"v0.1 beta"
 #define DL_STR_COPYRIGHT         L"Copyright (c) 2026 Cobalt-40"
 /* Tagline placeholder — finalize before Step 4 UI / Step 6 public docs. */
-#define DL_STR_APP_TAGLINE       L"Safe, offline, undoable disk cleaner for Windows"
+#define DL_STR_APP_TAGLINE       L"Safe, offline, reversible disk cleaner for Windows"
 
 /* Safety deny-list reasons (plain English, shown in logs / inspector). */
 #define DL_STR_SAFE_OK                  L"Allowed"

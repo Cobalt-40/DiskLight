@@ -5,7 +5,7 @@
       processorArchitecture="amd64"
       name="Cobalt40.DiskLight"
       type="win32"/>
-  <description>DiskLight - Safe, offline, undoable disk cleaner for Windows</description>
+  <description>DiskLight - Safe, offline, reversible disk cleaner for Windows</description>
 
   <!-- Common Controls v6 for modern native button/edit/combobox visuals & shield icon -->
   <dependency>

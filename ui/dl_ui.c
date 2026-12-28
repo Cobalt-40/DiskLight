@@ -1087,8 +1087,8 @@ static void paint_launch_stage(AppState *s, HDC hdc, int w, int h) {
     SetTextColor(hdc, DL_CLR_TEXT_MUTED);
     RECT rf = { lx, h - dl_scale(38, d), w - lx, h - dl_scale(14, d) };
     const wchar_t *foot = s->cfg.storage_readonly_warning
-        ? L"Note: Portable folder was read-only; using %LOCALAPPDATA%\\DiskLight  \x00B7  Offline  \x00B7  Undoable"
-        : L"Offline  \x00B7  Your account only  \x00B7  OneDrive & USB drives skipped  \x00B7  Undoable";
+        ? L"Note: Portable folder was read-only; using %LOCALAPPDATA%\\DiskLight  \x00B7  Offline  \x00B7  Reversible"
+        : L"Offline  \x00B7  Your account only  \x00B7  OneDrive & USB drives skipped  \x00B7  Reversible";
     DrawTextW(hdc, foot, -1, &rf, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     SelectObject(hdc, of);
 }
